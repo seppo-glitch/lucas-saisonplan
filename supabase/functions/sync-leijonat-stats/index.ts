@@ -43,7 +43,9 @@ const isMe = (n?: string) => { const [l, ...f] = String(n ?? "").trim().split(/\
 // ohne aberkannte Tore, ohne Penaltyschießen). Entscheidung (S/N) nach NHL-Regel: Torhüter im Tor
 // beim spielentscheidenden Tor.
 function goalie(rep: Record<string, any>, teamId: number, eff: number) {
-  const logs: Log[] = [...(rep.GameLogsUpdate ?? [])].sort((a, b) => a.GameTime - b.GameTime);
+  // Bei gleicher Zeit zuerst Tore: Ein Empty-Net-Tor und die Rückkehr des Torhüters (GK_in) stehen auf derselben Sekunde.
+  const isGoal = (l: Log) => (l.Type === "Goal" ? 0 : 1);
+  const logs: Log[] = [...(rep.GameLogsUpdate ?? [])].sort((a, b) => a.GameTime - b.GameTime || isGoal(a) - isGoal(b));
   const end = Math.max(eff || 3600, ...logs.filter((l) => l.Period < 5).map((l) => l.GameTime || 0));
   let cur: "me" | "other" | null = null, since = 0, toi = 0, ga = 0, started = false, other = false, prev = 0;
   const goals: { us: boolean; t: number; gk: typeof cur }[] = [];
@@ -55,7 +57,8 @@ function goalie(rep: Record<string, any>, teamId: number, eff: number) {
       continue;
     }
     if (l.TeamId !== teamId) continue;
-    if (l.Type === "GK_start") {
+    // Torhüter kommt ins Tor: Spielbeginn (GK_start), Wechsel (GK_change, U16) oder Rückkehr nach 6. Feldspieler (GK_in)
+    if (l.Type === "GK_start" || l.Type === "GK_change" || l.Type === "GK_in") {
       if (cur === "me") toi += l.GameTime - since;
       cur = isMe(l.GoalkeeperName) ? "me" : "other"; since = l.GameTime;
       if (cur === "me" && l.GameTime === 0) started = true;
