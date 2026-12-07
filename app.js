@@ -27,8 +27,8 @@ const gaa=(ga,toi)=>toi>0?(ga*3600/toi).toFixed(2).replace('.',','):'–';
 function parseRes(v){const m=String((v&&v.gRes)||'').match(/^\s*(\d{1,2})\s*:\s*(\d{1,2})\s*(OT|SO|PS|n\.?\s*V\.?|n\.?\s*P\.?)?\s*$/i);if(!m)return null;
  const f=+m[1],a=+m[2];if(f===a)return null;const x=(v.gOT||m[3]||'').toString();const ot=/so|ps|p/i.test(x)?'SO':x?'OT':'';return{f,a,ot,win:f>a}}
 // Link zum offiziellen Spielbericht im Leijonat-Tulospalvelu (Spiel-ID aus Import oder Spielplan)
-const reportUrl=(v,g)=>{const id=(v&&v.gAuto&&v.gAuto.gameId)||(g&&g[6]);return Number.isInteger(id)&&P.report?P.report+id:''};
-const reportLink=(v,g)=>{const u=reportUrl(v,g);return u?` <a class="rep" href="${u}" target="_blank" rel="noopener" title="Offizieller Spielbericht (Leijonat)" aria-label="Offizieller Spielbericht im Leijonat-Tulospalvelu">Bericht ↗</a>`:''};
+const reportUrl=(v,g)=>{const id=(v&&v.gAuto&&v.gAuto.gameId)||(g&&g[6]);if(id==null||id==='')return'';const c=(v&&v.gCat)||(g&&g[5]);const base=(P.reports||{})[c]||P.report;return base?base+id:''};
+const reportLink=(v,g)=>{const u=reportUrl(v,g);return u?` <a class="rep" href="${u}" target="_blank" rel="noopener" title="Offizieller Spielbericht" aria-label="Offizieller Spielbericht">Bericht ↗</a>`:''};
 const resTxt=r=>r?`${r.f}:${r.a}${r.ot==='SO'?' n.P.':r.ot==='OT'?' n.V.':''}`:'';
 const hasStats=v=>GS.some(f=>String(v[f[0]]??'').trim()!=='')||!!v.gGP;
 const played=v=>{const k=gk(v);return!!k&&k.gp!=='backup'};
@@ -63,7 +63,7 @@ const defPhases=()=>P.phases.map(p=>({t:p.key,from:p.from,to:p.to,label:p.label|
 const defGames=()=>P.games.map(g=>[...g]);
 function cleanPhases(a){return Array.isArray(a)?a.filter(p=>p&&typeof p==='object').slice(0,60).map(p=>({t:PT[p.t]?p.t:'urlaub',from:String(p.from||'').slice(0,10),to:String(p.to||'').slice(0,10),label:String(p.label||'').slice(0,40)})):null}
 // Spiel: [Datum, Uhrzeit, H/A, Gegner, Name (bei X), Team U18/U20, Leijonat-ID, Halle]
-function cleanGames(a){return Array.isArray(a)?a.filter(Array.isArray).slice(0,200).map(g=>[String(g[0]||'').slice(0,10),String(g[1]||'').slice(0,5),g[2]==='A'?'A':'H',T[g[3]]?g[3]:'X',String(g[4]||'').slice(0,40),CATS[g[5]]?g[5]:'',Number.isInteger(g[6])?g[6]:null,String(g[7]||'').slice(0,40)]):null}
+function cleanGames(a){return Array.isArray(a)?a.filter(Array.isArray).slice(0,200).map(g=>[String(g[0]||'').slice(0,10),String(g[1]||'').slice(0,5),g[2]==='A'?'A':'H',T[g[3]]?g[3]:'X',String(g[4]||'').slice(0,40),CATS[g[5]]?g[5]:'',(Number.isInteger(g[6])||/^[\w-]{1,40}$/.test(g[6]||''))?g[6]:null,String(g[7]||'').slice(0,40)]):null}
 
 // ---------- Zustand ----------
 const REMOTE=!!(C.supabaseUrl&&C.supabaseAnonKey);
@@ -84,8 +84,10 @@ let GM={};
 const validPhase=p=>PT[p.t]&&isDate(p.from)&&isDate(p.to)&&p.from<=p.to;
 const validGame=g=>isDate(g[0])&&(g[3]!=='X'||g[4]);
 function leagueGames(){if(!LG||!Array.isArray(LG.list))return null;return LG.list.filter(f=>f&&isDate(f.d)&&f.d>=R0&&f.d<=R1).map(f=>{const c=T[f.opp]?f.opp:'X';return[f.d,String(f.t||'').slice(0,5),f.ha==='A'?'A':'H',c,c==='X'?String(f.name||f.opp||'').slice(0,40):'',CATS[f.cat]?f.cat:'',Number.isInteger(f.id)?f.id:null,String(f.rink||'').slice(0,40)]})}
-function setLeague(x){LG=x&&Array.isArray(x.list)?x:null;const lg=leagueGames();if(lg&&lg.length&&!S.settings.custom)S.settings.games=lg.concat(S.settings.games.filter(g=>g[3]==='X'))}
-function leagueDiff(){const lg=leagueGames();if(!lg)return[];const ours=S.settings.games.filter(g=>g[3]!=='X'&&validGame(g));const key=g=>g[0]+'|'+g[3]+'|'+(g[5]||'');
+// Spiele außerhalb der Liga (Nationalteam, eigene Testspiele) bleiben beim Liga-Abgleich erhalten
+const LEAGUE=P.leagueCats||Object.keys(CATS);const ownGame=g=>g[3]==='X'||(!!g[5]&&!LEAGUE.includes(g[5]));
+function setLeague(x){LG=x&&Array.isArray(x.list)?x:null;const lg=leagueGames();if(lg&&lg.length&&!S.settings.custom)S.settings.games=lg.concat(S.settings.games.filter(ownGame))}
+function leagueDiff(){const lg=leagueGames();if(!lg)return[];const ours=S.settings.games.filter(g=>!ownGame(g)&&validGame(g));const key=g=>g[0]+'|'+g[3]+'|'+(g[5]||'');
  const om=new Map(ours.map(g=>[key(g),g])),lm=new Map(lg.map(g=>[key(g),g])),out=[],used=new Set();
  lg.forEach(g=>{const o=om.get(key(g));if(o){if(o[1]!==g[1]||o[2]!==g[2])out.push({t:'time',from:o,to:g});return}
   const mv=ours.find(x=>x[3]===g[3]&&x[2]===g[2]&&(x[5]||'')===(g[5]||'')&&!lm.has(key(x))&&!used.has(x));if(mv){used.add(mv);out.push({t:'moved',from:mv,to:g})}else out.push({t:'new',to:g})});
@@ -94,7 +96,7 @@ function leagueDiff(){const lg=leagueGames();if(!lg)return[];const ours=S.settin
 // (das Team aus der Statistik „gCat“, sonst das frühere Spiel). Statistik gilt immer für GM.
 let GA={};
 function rebuildGames(){GM={};GA={};S.settings.games.filter(validGame).slice().sort((a,b)=>(a[0]+a[1]).localeCompare(b[0]+b[1])).forEach(g=>{(GA[g[0]]=GA[g[0]]||[]).push(g)});
- Object.keys(GA).forEach(d=>{const c=(S.days[d]||{}).gCat;GM[d]=GA[d].find(g=>c&&g[5]===c)||GA[d][0]})}
+ Object.keys(GA).forEach(d=>{const c=(S.days[d]||{}).gCat;GM[d]=GA[d].find(g=>c&&g[5]===c)||GA[d].find(g=>(P.focusCats||[]).includes(g[5]))||GA[d][0]})}
 const others=d=>(GA[d]||[]).filter(g=>g!==GM[d]);
 function phase(s){if(s<R0||s>R1)return OUT;let best=null;
  for(const p of S.settings.phases){if(!validPhase(p)||s<p.from||s>p.to)continue;if(!best||PT[p.t][2]>PT[best.t][2]||(PT[p.t][2]===PT[best.t][2]&&p.from>best.from))best=p}
@@ -175,10 +177,10 @@ function sync(force){const w=weeks[cur],ds=wdays(w);
   const et=effT(el.dataset.d,v),t=et==='train'?'':et;el.classList.toggle('rest',t==='rest');el.classList.toggle('recov',t==='recovery');const tag=el.querySelector('[data-dt]');tag.textContent=t?DT[t]:'';tag.hidden=!t;tag.className='dtag dt-'+(t||'none');
   const gr=el.querySelector('[data-grate]');if(gr){const r=+v.gR||0;gr.innerHTML=(r?`<span class="rnum">${r}<small>/10</small></span><span class="rbar"><i style="width:${r*10}%"></i></span><span class="rlab">Lucas' Bewertung</span>`:'')+(v.gC?`<p>${esc(v.gC)}</p>`:'');gr.hidden=!r&&!v.gC;gr.classList.toggle('only-c',!r)}
   el.querySelectorAll('[data-qk]').forEach(b=>{b.classList.toggle('on',String(v[b.dataset.qk]??'')===b.dataset.qv);b.disabled=readonly;b.setAttribute('aria-pressed',b.classList.contains('on'))});
-  const rp=el.querySelector('[data-rep]');if(rp){const u=reportUrl(v,GM[el.dataset.d]);rp.href=u||P.schedule||'#';rp.textContent=u?(v.gAuto?'Offizieller Spielbericht (Leijonat) ↗':'Spiel im Leijonat-Tulospalvelu ↗'):'Spielplan im Leijonat-Tulospalvelu ↗'}
+  const rp=el.querySelector('[data-rep]');if(rp){const u=reportUrl(v,GM[el.dataset.d]);rp.href=u||P.schedule||'#';rp.textContent=u?(v.gAuto?`Offizieller Spielbericht (${esc(v.gAuto.source||'Leijonat')}) ↗`:'Spiel beim Veranstalter ↗'):'Spielplan im Leijonat-Tulospalvelu ↗'}
   const rr=el.querySelector('[data-gres]');if(rr){const r=parseRes(v);rr.hidden=!r;rr.className='gres '+(r?(r.win?'w':'l'):'');rr.textContent=r?(r.win?'S ':'N ')+resTxt(r):'';rr.title=r?(r.win?'Sieg':'Niederlage')+(r.ot==='OT'?' nach Verlängerung':r.ot==='SO'?' nach Penaltyschießen':''):''}
   const gl=el.querySelector('[data-gstat]');if(gl){const t2=statLine(v);gl.textContent=t2+(v.gN?(t2?' · ':'')+v.gN:'');gl.hidden=!gl.textContent;gl.title=v.gAuto?'Quelle: offizieller Leijonat-Spielbericht':''}
-  const au=el.querySelector('[data-auto]');if(au){const a=!!v.gAuto;au.hidden=!a;el.querySelectorAll('.gst .gsg [data-k]').forEach(f=>{if(f.tagName==='SELECT'){if(a)f.disabled=true}else f.readOnly=a;f.title=a?'Wird automatisch aus dem Leijonat-Spielbericht übernommen':''})}
+  const au=el.querySelector('[data-auto]');if(au){const a=!!v.gAuto;au.hidden=!a;if(a)au.textContent='automatisch · '+(v.gAuto.source||'Leijonat');el.querySelectorAll('.gst .gsg [data-k]').forEach(f=>{if(f.tagName==='SELECT'){if(a)f.disabled=true}else f.readOnly=a;f.title=a?'Aus dem offiziellen Spielbericht ('+(v.gAuto.source||'Leijonat')+') übernommen':''})}
   const x=(+v.rpe||0)*(+v.min||0),l=el.querySelector('[data-load]');if(l)l.textContent=x?x+' AU':'–';
   const cl=el.querySelector('[data-cl]');if(cl&&!(document.activeElement&&cl.contains(document.activeElement)&&!force)){const h=clHtml(v);if(cl.dataset.h!==h){cl.innerHTML=h;cl.dataset.h=h}cl.querySelectorAll('input').forEach(i=>i.disabled=readonly)}
   const fb=el.querySelector('[data-fb]');if(fb){const t3=(PRIV[el.dataset.d]||{}).fb||'';if(fb!==document.activeElement||force)fb.value=t3;fb.disabled=readonly}
@@ -243,7 +245,7 @@ function renderMonitor(){const m=$('monitor');if(!m)return;let h='';
   if(probs.length)h+=`<div class="mon bad" role="alert"><b>Problem beim Statistik-Import</b> <span class="small">letzter Lauf ${esc(fmtTs(SYNC.at))}</span><ul>${probs.map(p=>`<li>${esc(p)}</li>`).join('')}</ul><p class="small">Die Werte lassen sich bis dahin von Hand eintragen. Details: Supabase → Edge Functions → sync-leijonat-stats → Logs.</p></div>`}
  if(!readonly&&S.settings.custom){const df=leagueDiff();if(df.length){const tx=c=>c.t==='time'?`${gLabel(c.from)}: ${c.from[1]||'–'} → ${c.to[1]}${c.from[2]!==c.to[2]?(c.to[2]==='H'?' (jetzt Heim)':' (jetzt auswärts)'):''}`:c.t==='moved'?`${gLabel(c.from)} verlegt auf ${c.to[0].slice(8)}.${c.to[0].slice(5,7)}. ${c.to[1]}`:c.t==='new'?`Neu: ${gLabel(c.to)} ${c.to[1]}`:`${gLabel(c.from)} steht nicht mehr im Liga-Spielplan`;
   h+=`<div class="mon warn"><b>Der Spielplan weicht vom offiziellen Liga-Spielplan ab</b> <span class="small">(${df.length} ${df.length===1?'Änderung':'Änderungen'})</span><ul>${df.slice(0,8).map(c=>`<li>${esc(tx(c))}</li>`).join('')}</ul>${df.length>8?`<p class="small">… und ${df.length-8} weitere.</p>`:''}<button class="btn pri" id="syncLeague">Mit Liga abgleichen</button> <span class="small">Eigene Testspiele bleiben erhalten.</span></div>`}}
- m.innerHTML=h;const b=$('syncLeague');if(b)b.onclick=()=>{const lg=leagueGames();if(!lg||readonly)return;S.settings.games=lg.concat(S.settings.games.filter(g=>g[3]==='X'));settingsChanged(true);status('Spielplan mit der Liga abgeglichen.')}}
+ m.innerHTML=h;const b=$('syncLeague');if(b)b.onclick=()=>{const lg=leagueGames();if(!lg||readonly)return;S.settings.games=lg.concat(S.settings.games.filter(ownGame));settingsChanged(true);status('Spielplan mit der Liga abgeglichen.')}}
 function renderAll(){rebuildGames();renderRibbon();renderWeek();renderEditors();renderSeason();renderMonitor();if(typeof renderToday==='function')renderToday()}
 
 // ---------- Speicher: lokal oder Supabase (Bearbeitungs-Code) ----------
